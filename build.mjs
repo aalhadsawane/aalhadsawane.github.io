@@ -304,6 +304,7 @@ function slidesPage(post) {
     width: post.data.width || 960,
     height: post.data.height || 700,
     controls: false, // replaced by the full-height side zones below
+    touch: false, // reveal's own swipe loses the gesture to the slide's scroll area; swipes are handled below
     scrollActivationWidth: null, // reveal 5 switches to a plain scrolling column at <=435px, which drops the whole slide theme
   };
   return `${head({
@@ -373,6 +374,32 @@ document.addEventListener("load", (e) => { if (e.target.tagName === "IMG") fitAl
 Reveal.on("ready", fitAll);
 Reveal.on("slidechanged", fitAll);
 Reveal.on("resize", fitAll);
+
+// Swipe left / right = next / previous slide (tapping the edge strips still works too).
+// Horizontal drags only, so a vertical drag still scrolls a tall slide. A drag that starts
+// inside something that scrolls sideways (a wide code block or table) is left alone.
+{
+  let t0 = null;
+  const sideScroll = (el) => {
+    for (; el && el !== document.body; el = el.parentElement) {
+      const ox = getComputedStyle(el).overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  document.addEventListener("touchstart", (e) => {
+    t0 = e.touches.length === 1 && !sideScroll(e.target)
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!t0) return;
+    const p = e.changedTouches[0], dx = p.clientX - t0.x, dy = p.clientY - t0.y, dt = Date.now() - t0.t;
+    t0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4 || dt > 900) return;
+    if (dx < 0) Reveal.next(); else Reveal.prev();
+  }, { passive: true });
+  document.addEventListener("touchcancel", () => { t0 = null; }, { passive: true });
+}
 
 // ?og = rendering a slide image at build time: no controls, no animation
 const OG = new URLSearchParams(location.search).has("og");
@@ -670,11 +697,12 @@ async function build() {
     const articleSrc = parts.map((s, i) => (i ? `\n\n<hr class="slide-break" id="s-${i + 1}">\n\n` : "") + s).join("");
     post.html = md.render(articleSrc);
     post.description = post.data.description || firstParagraph(post.html);
-    // reading time: ~230 words/minute, plus a few seconds per diagram. `readtime:` overrides.
+    // reading time: technical writing is read slowly, so ~130 words/minute, plus 30 seconds per diagram.
+    // `readtime:` in a note overrides it.
     const text = post.html.replace(/<[^>]+>/g, " ").replace(/&[#\w]+;/g, " ");
     const words = (text.match(/\S+/g) || []).length;
     const images = (post.html.match(/<img\b/g) || []).length;
-    post.minutes = Math.max(1, Math.round(Number(post.data.readtime) || words / 230 + images * 0.2));
+    post.minutes = Math.max(1, Math.round(Number(post.data.readtime) || words / 130 + images * 0.5));
 
     // Slides: --- separates horizontal slides, -- separates vertical ones
     post.slideList = rawSlides.map((h) => {

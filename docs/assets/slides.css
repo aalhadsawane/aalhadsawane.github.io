@@ -83,3 +83,6 @@
 
 /* ?og: rendering a slide to an image at build time */
 html.og .nav-zone, html.og .slides-back, html.og .progress { display: none !important; }
+
+/* Phones: horizontal drags belong to the swipe handler, vertical drags scroll a tall slide */
+.reveal .slides section > div[absolute] { touch-action: pan-y; }

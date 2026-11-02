@@ -201,7 +201,7 @@ for (const [el, go] of [[prev, () => Reveal.prev()], [next, () => Reveal.next()]
 }
 // Portrait phones: a 480px-wide canvas shaped like the screen, so text stays readable
 // (a 960px canvas squeezed into 390px would render 20px text at about 8px).
-const base = {"hash":true,"center":true,"transition":"slide","width":960,"height":700,"controls":false,"scrollActivationWidth":null};
+const base = {"hash":true,"center":true,"transition":"slide","width":960,"height":700,"controls":false,"touch":false,"scrollActivationWidth":null};
 const size = () => {
   const dims = innerWidth <= 700
     ? { width: 480, height: Math.round(480 * innerHeight / innerWidth) }
@@ -241,6 +241,32 @@ document.addEventListener("load", (e) => { if (e.target.tagName === "IMG") fitAl
 Reveal.on("ready", fitAll);
 Reveal.on("slidechanged", fitAll);
 Reveal.on("resize", fitAll);
+
+// Swipe left / right = next / previous slide (tapping the edge strips still works too).
+// Horizontal drags only, so a vertical drag still scrolls a tall slide. A drag that starts
+// inside something that scrolls sideways (a wide code block or table) is left alone.
+{
+  let t0 = null;
+  const sideScroll = (el) => {
+    for (; el && el !== document.body; el = el.parentElement) {
+      const ox = getComputedStyle(el).overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  document.addEventListener("touchstart", (e) => {
+    t0 = e.touches.length === 1 && !sideScroll(e.target)
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (!t0) return;
+    const p = e.changedTouches[0], dx = p.clientX - t0.x, dy = p.clientY - t0.y, dt = Date.now() - t0.t;
+    t0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4 || dt > 900) return;
+    if (dx < 0) Reveal.next(); else Reveal.prev();
+  }, { passive: true });
+  document.addEventListener("touchcancel", () => { t0 = null; }, { passive: true });
+}
 
 // ?og = rendering a slide image at build time: no controls, no animation
 const OG = new URLSearchParams(location.search).has("og");
