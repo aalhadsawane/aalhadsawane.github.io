@@ -29,7 +29,7 @@
 <header class="site-header"><a class="site-name" href="../">Aalhad Sawane</a><nav class="top-links"><a class="subscribe-link" href="../subscribe/">subscribe</a><a class="profile-link" href="../profile/"><mark>profile</mark></a></nav></header>
 <p class="post-meta">29 Oct 2026 · 38 min read</p>
 <div class="slides-cta-row"><a class="slides-cta" href="slides.html"><svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>View as slides<svg class="arrow" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8h15m-5-5 5 5-5 5"/></svg></a></div>
-<article data-slides="63">
+<article data-slides="64">
 <h1 id="llm-inference-comes-to-serverless-decoding-serverlessllm">LLM inference comes to serverless? Decoding ServerlessLLM</h1>
 <blockquote>
 <p>Aalhad Sawane, Oct 26'</p>
@@ -327,6 +327,8 @@
 <li>Pipeline: 1.5x.</li>
 </ul>
 <hr class="slide-break" id="s-32">
+<p><mark>Critique</mark>: ServerlessLLM does not explore hardware optimisations such as <strong>GPUDirect Storage</strong>, which enables direct data transfers from storage to GPU memory, bypassing host-memory staging. It also does not explore <strong>CXL-based memory expansion</strong> and pooling for model storage. These technologies introduce new possibilities for optimising model loading that remain unexplored.</p>
+<hr class="slide-break" id="s-33">
 <h3 id="checkpoint-loader-perf-comparison">Checkpoint Loader perf comparison</h3>
 <p>LLaMA-2-70B from local NVMe (12 GB/s):</p>
 <ul>
@@ -335,11 +337,11 @@
 <li>Different servers hold a model in different tiers, so the same model loads at different speeds on different servers.</li>
 </ul>
 <p>So which server should a request go to?</p>
-<hr class="slide-break" id="s-33">
+<hr class="slide-break" id="s-34">
 <h3 id="which-server-should-run-a-request">Which server should run a request?</h3>
 <p>Key: Every server holds different models in different tiers</p>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-9-excalidraw.svg" alt="wide" loading="lazy"></span></p>
-<hr class="slide-break" id="s-34">
+<hr class="slide-break" id="s-35">
 <h3 id="naive-availability-driven-ignores-locality">Naive availability-driven (ignores locality)</h3>
 <p><span class="internal-embed image-embed" alt="medium-big"><img src="serverlessllm-10-excalidraw.svg" alt="medium-big" loading="lazy"></span></p>
 <ul>
@@ -347,32 +349,32 @@
 <li>It ignores where B is stored, so B loads from SSD: slow.</li>
 </ul>
 <p>What if we pick the server where B is already close to the GPU?</p>
-<hr class="slide-break" id="s-35">
+<hr class="slide-break" id="s-36">
 <h3 id="locality-driven-with-wait">Locality-driven with wait</h3>
 <p><span class="internal-embed image-embed" alt=""><img src="serverlessllm-11-excalidraw.svg" alt="" loading="lazy"></span></p>
 <ul>
 <li><mark>Locality-driven</mark>: pick the server that stores the model in the fastest tier. Here, Server 2.</li>
 <li>Its GPU is busy, so B waits until A finishes. Nobody knows how long that takes, and Server 1 sits idle.</li>
 </ul>
-<hr class="slide-break" id="s-36">
+<hr class="slide-break" id="s-37">
 <h3 id="locality-driven-with-preemption">Locality-driven with preemption</h3>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-12-excalidraw.svg" alt="wide" loading="lazy"></span></p>
 <ul>
 <li>Stop A and run B on Server 2 straight from DRAM. Restart A on Server 1: reload it, then recompute its progress.</li>
 <li>B starts fast, but A's token stream stalls: its <mark>TPOT</mark> spikes. (Can we get rid of A's stalling?)</li>
 </ul>
-<hr class="slide-break" id="s-37">
+<hr class="slide-break" id="s-38">
 <h3 id="locality-driven-with-live-migration">Locality-driven with <mark>Live Migration</mark></h3>
 <p>Key: A keeps generating while it moves</p>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-13-excalidraw.svg" alt="wide" loading="lazy"></span></p>
-<hr class="slide-break" id="s-38">
+<hr class="slide-break" id="s-39">
 <ul>
 <li>Load A on Server 1 <strong>while</strong> A keeps running on Server 2. A's checkpoint already sits in Server 1's DRAM, so this load is fast.</li>
 <li>Locality influences scheduler's choice of migration destination choice; explained in following parts of the post.</li>
 <li>Hand A's progress to Server 1. Server 2's GPU is now free for B.</li>
 </ul>
 <p>What exactly is A's progress?</p>
-<hr class="slide-break" id="s-39">
+<hr class="slide-break" id="s-40">
 <h3 id="a-request-s-progress">A request's progress</h3>
 <ul>
 <li><mark>KV cache</mark>: intermediate results (attention keys and values) the model keeps for every token so far, so it doesn't redo work for earlier tokens at each step.</li>
@@ -380,7 +382,7 @@
 <li>The KV cache can always be rebuilt from the tokens.</li>
 </ul>
 <p>Which of the two should move?</p>
-<hr class="slide-break" id="s-40">
+<hr class="slide-break" id="s-41">
 <h3 id="move-tokens-not-the-cache">Move tokens, not the cache</h3>
 <table>
 <thead>
@@ -412,7 +414,7 @@
 <li>Per token: about 0.5 MB of KV cache against 4 bytes for the token id (7B-class model).</li>
 </ul>
 <p>Rebuilding the cache takes time. How much?</p>
-<hr class="slide-break" id="s-41">
+<hr class="slide-break" id="s-42">
 <h3 id="why-rebuilding-is-cheap">Why rebuilding is cheap</h3>
 <ul>
 <li><mark>Decode</mark>: generating output. Each token depends on the previous one, so tokens come one at a time, and every step reads all the weights from GPU memory.</li>
@@ -420,25 +422,25 @@
 <li>Rebuilding a KV cache is a prefill: about 10x faster per token than decoding. (Paper: rebuilding 1000 tokens takes about as long as generating 100.)</li>
 </ul>
 <p>Meanwhile the source keeps generating. Can the destination catch up?</p>
-<hr class="slide-break" id="s-42">
+<hr class="slide-break" id="s-43">
 <h3 id="multi-round-syncing-b-w-src-and-dest">Multi-round syncing b/w src and dest</h3>
 <ul>
 <li>Round 1: the destination rebuilds the KV cache for all tokens so far. Meanwhile, the source generates new tokens.</li>
 <li>Each next round: the destination only has to rebuild the tokens generated during the previous round. About 10x fewer each time, since prefill is about 10x faster than decode.</li>
 <li>When the gap is small, the source pauses, sends the last few tokens, and the request router redirects the request to the destination.</li>
 </ul>
-<hr class="slide-break" id="s-43">
+<hr class="slide-break" id="s-44">
 <p><span class="internal-embed image-embed" alt="medium-big"><img src="serverlessllm-14-excalidraw.svg" alt="medium-big" loading="lazy"></span></p>
 <p>Catch-up works only because prefill is faster than decode. If it were slower, the gap would grow.</p>
 <p>In the last round, where the source is paused for a while before it starts on destination, as the gap is small and tokens are very few, the effect of migration on latency is negligible.</p>
-<hr class="slide-break" id="s-44">
+<hr class="slide-break" id="s-45">
 <h3 id="two-operations-load-and-migrate">Two operations: load and migrate</h3>
 <ul>
 <li><mark>Load</mark>: copy a model's checkpoint to a GPU. Its latency depends on which tier holds the checkpoint, and on the loads already queued.</li>
 <li><mark>Migrate</mark>: move a running request to another server without stopping it. The destination loads the model, then rebuilds the KV cache.</li>
 <li>A waiting request pays the latency of whichever operations it needs. The scheduler has to know both before it acts.</li>
 </ul>
-<hr class="slide-break" id="s-45">
+<hr class="slide-break" id="s-46">
 <h3 id="estimating-each-operation">Estimating each operation</h3>
 <table>
 <thead>
@@ -462,7 +464,7 @@
 <li>A live migration also includes loading the model on its destination. That part is a load, estimated by the first row.</li>
 <li>Estimate tokens generated so far as elapsed generation time ÷ average time per token, avoiding the need to track token counts explicitly.</li>
 </ul>
-<hr class="slide-break" id="s-46">
+<hr class="slide-break" id="s-47">
 <h3 id="keeping-the-estimates-accurate">Keeping the estimates accurate</h3>
 <ul>
 <li>Loading is pipelined, so the slowest tier sets the pace.</li>
@@ -471,17 +473,17 @@
 <li>Servers report measured loading times, which refine the estimates.</li>
 </ul>
 <p>How can the scheduler use these estimates?</p>
-<hr class="slide-break" id="s-47">
+<hr class="slide-break" id="s-48">
 <h3 id="choosing-a-server">Choosing a server</h3>
 <p>Key: Estimate every server's startup time, then pick the lowest</p>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-15-excalidraw.svg" alt="wide" loading="lazy"></span></p>
-<hr class="slide-break" id="s-48">
+<hr class="slide-break" id="s-49">
 <ul>
 <li><mark>Startup-time-optimised scheduling</mark>: schedule the model onto the server that minimises its startup time, given where each server holds its checkpoint.</li>
 <li>In the example: Server 1 loads B from SSD. Server 2 first migrates A to Server 1 (how is A's destination selected? explained below), then loads B from DRAM. (as migration does not impact latency of A non-trivially)</li>
 </ul>
 <p>Moving A may displace another model. Where does that stop?</p>
-<hr class="slide-break" id="s-49">
+<hr class="slide-break" id="s-50">
 <h4 id="choosing-a-s-destination">Choosing A's destination</h4>
 <ul>
 <li>Moving A can displace another model, which displaces another. Searching every chain is messy.</li>
@@ -489,17 +491,17 @@
 <li>Among those servers, A goes where it loads fastest: queue wait + size ÷ bandwidth of the tier holding A there. (In the example, Server 1, where A sits in DRAM.)</li>
 <li>If B needs more GPUs than are free, several running models must move. A knapsack-style dynamic program picks which ones, minimising total migration time.</li>
 </ul>
-<hr class="slide-break" id="s-50">
+<hr class="slide-break" id="s-51">
 <h3 id="the-scheduling-procedure">The scheduling procedure</h3>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-18-excalidraw.svg" alt="wide" loading="lazy"></span></p>
 <ul>
 <li>For each server, the estimate is B's load time there, plus the cheapest migrations if GPUs are short. The lowest wins.</li>
 <li>Requests are handled one at a time. If no server can free enough GPUs, the request waits and is retried.</li>
 </ul>
-<hr class="slide-break" id="s-51">
+<hr class="slide-break" id="s-52">
 <h3 id="the-three-contributions-of-serverlessllm">The three contributions of ServerlessLLM</h3>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-17-excalidraw.svg" alt="wide" loading="lazy"></span></p>
-<hr class="slide-break" id="s-52">
+<hr class="slide-break" id="s-53">
 <h3 id="does-it-pay-off">Does it pay off?</h3>
 <p>Key: Compare against systems that load models the usual way</p>
 <ul>
@@ -533,14 +535,14 @@
 <ul>
 <li>A 100 Gbps network cuts Ray Serve's OPT-6.7B startup to 3.8 s. Still 4.7x slower.</li>
 </ul>
-<hr class="slide-break" id="s-53">
+<hr class="slide-break" id="s-54">
 <h3 id="where-the-gain-comes-from">Where the gain comes from</h3>
 <ul>
 <li><strong>Loader</strong>: cold starts drop below a second.</li>
 <li><strong>Scheduler and migration</strong>: latency stays flat as load rises. A baseline with only a cache slows down once GPUs run short.</li>
 <li><strong>Limit</strong>: neither creates GPUs. Once every GPU is busy, latency rises.</li>
 </ul>
-<hr class="slide-break" id="s-54">
+<hr class="slide-break" id="s-55">
 <h3 id="where-the-design-is-thin">Where the design is thin</h3>
 <p>Key: The scheduler is greedy. Each request is optimised alone.</p>
 <ul>
@@ -550,7 +552,7 @@
 <li><strong>Issue</strong>: never compared with a non-greedy scheduler or an offline optimum.</li>
 </ul>
 <p>Can the cheapest choice now be the wrong choice overall?</p>
-<hr class="slide-break" id="s-55">
+<hr class="slide-break" id="s-56">
 <h3 id="greedy-is-not-perfectly-optimal-two-requests-one-good-slot">Greedy is not perfectly optimal: Two requests, one good slot</h3>
 <p><span class="internal-embed image-embed" alt=""><img src="serverlessllm-19-excalidraw.svg" alt="" loading="lazy"></span></p>
 <ul>
@@ -558,14 +560,14 @@
 <li>X goes first, takes Server 1 for a one-second gain, and reserves its GPU. Y is left with Server 2.</li>
 </ul>
 <p>Does the search miss better plans even for one request?</p>
-<hr class="slide-break" id="s-56">
+<hr class="slide-break" id="s-57">
 <h3 id="possible-migration-chains-are-never-searched">Possible migration chains are never searched</h3>
 <p><span class="internal-embed image-embed" alt="wide"><img src="serverlessllm-20-excalidraw.svg" alt="wide" loading="lazy"></span></p>
 <ul>
 <li>B wants Server 2, where A runs. The only free GPU is on Server 3, where A loads from SSD. Server 1 holds A in DRAM, but its GPU is busy with C.</li>
 <li>Moving C to Server 3 and A to Server 1 would start B sooner. The scheduler never considers it.</li>
 </ul>
-<hr class="slide-break" id="s-57">
+<hr class="slide-break" id="s-58">
 <h3 id="what-the-estimate-leaves-out">What the estimate leaves out</h3>
 <ul>
 <li><strong>Output length</strong>: nobody knows how long a request will keep generating. A victim about to finish would free its GPU for nothing, yet the scheduler migrates it, since waiting is never compared. A long-running victim is costly to move, since rebuild cost grows with tokens so far.</li>
@@ -573,14 +575,14 @@
 <li><strong>GPUs</strong>: a migration takes a free GPU on its destination. The next request may find none.</li>
 <li><strong>Disruption</strong>: only B's startup is minimised. A's pause costs nothing in the estimate.</li>
 </ul>
-<hr class="slide-break" id="s-58">
+<hr class="slide-break" id="s-59">
 <h3 id="other-scheduler-problems">Other scheduler problems</h3>
 <ul>
 <li><strong>Static estimates</strong>: nothing is learned at runtime. Bandwidths come from a start-up benchmark, and the rebuild constants from config.</li>
 <li><strong>Polling</strong>: one control loop wakes once a second, so a cold start can wait up to a second before it is considered.</li>
 <li><strong>Remote storage is outside the scheduler</strong>: models are downloaded from the remote blob storages at deploy time, to the nodes in a placement spec (by default, one node). At scheduling time, servers without a local copy are skipped, since downloads are &quot;difficult to estimate&quot;. So placement limits what scheduling can do.</li>
 </ul>
-<hr class="slide-break" id="s-59">
+<hr class="slide-break" id="s-60">
 <h3 id="measuring-the-gap">Measuring the gap</h3>
 <ul>
 <li>No online scheduler is optimal: arrivals and output lengths are unknown.</li>
@@ -589,7 +591,7 @@
 <li>Price eviction into the estimate.</li>
 <li>Expect the gap under contention, when free GPUs are scarce. With spare GPUs, any scheduler looks good.</li>
 </ul>
-<hr class="slide-break" id="s-60">
+<hr class="slide-break" id="s-61">
 <h3 id="newer-work">Newer work</h3>
 <ul>
 <li><mark>BlitzScale</mark> (OSDI '25) and <mark>λScale</mark> (arXiv) load from GPUs that already hold the model, over the GPU network, and start serving before the whole model has arrived.</li>
@@ -598,14 +600,14 @@
 <li><mark>Llumnix</mark> (OSDI '24) migrates by copying the KV cache while decoding continues, with a pause of about 20–30 ms.</li>
 </ul>
 <p>What does the evaluation hold fixed?</p>
-<hr class="slide-break" id="s-61">
+<hr class="slide-break" id="s-62">
 <h3 id="what-the-evaluation-holds-fixed">What the evaluation holds fixed</h3>
 <ul>
 <li>Every instance served one request at a time. With batching, as in vLLM, an instance holds many requests. A migration must rebuild all of them, but the rebuild estimate reads one request's token count.</li>
 <li>Inputs were cut to 2048 tokens. Rebuild cost grows with tokens, so long contexts are untested.</li>
 <li>No public LLM serverless trace exists, so an Azure function trace was mapped onto models.</li>
 </ul>
-<hr class="slide-break" id="s-62">
+<hr class="slide-break" id="s-63">
 <h3 id="what-to-take-away">What to take away</h3>
 <p>Key: ServerlessLLM turns the storage and memory already inside GPU servers into a fast path for model startup.</p>
 <ul>
@@ -614,7 +616,7 @@
 <li><strong>Startup-time-optimized scheduling</strong>: estimates where each checkpoint sits on every server and picks the server that starts the model soonest.</li>
 <li><strong>Result</strong>: 10-200x lower latency than naive serverless setups and 6x speedup from SafeTensors.</li>
 </ul>
-<hr class="slide-break" id="s-63">
+<hr class="slide-break" id="s-64">
 <h3 id="closing-thoughts">Closing Thoughts</h3>
 <p>Inference is growing rapidly, and so is serverless inference.</p>
 <p>Fundamental questions remain open, with substantial room for improvement.</p>

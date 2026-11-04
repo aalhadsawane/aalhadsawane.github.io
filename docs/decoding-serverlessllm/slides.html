@@ -319,6 +319,8 @@
 <li>Pipeline: 1.5x.</li>
 </ul>
 </div></section>
+<section><div absolute="true"><p><mark>Critique</mark>: ServerlessLLM does not explore hardware optimisations such as <strong>GPUDirect Storage</strong>, which enables direct data transfers from storage to GPU memory, bypassing host-memory staging. It also does not explore <strong>CXL-based memory expansion</strong> and pooling for model storage. These technologies introduce new possibilities for optimising model loading that remain unexplored.</p>
+</div></section>
 <section><div absolute="true"><h3 id="checkpoint-loader-perf-comparison">Checkpoint Loader perf comparison</h3>
 <p>LLaMA-2-70B from local NVMe (12 GB/s):</p>
 <ul>
