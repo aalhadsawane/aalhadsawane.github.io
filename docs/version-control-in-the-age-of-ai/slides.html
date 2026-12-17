@@ -303,7 +303,7 @@
 <li><mark>Raft</mark> replicates the WAL and elects the new primary. An update is committed once a majority holds its entry.</li>
 <li>A replica votes only for a candidate whose log is at least as up to date as its own. So the winner has every committed update.</li>
 </ul>
-<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-0-excalidraw.svg" alt="" loading="lazy"></span></p>
+<p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-0-excalidraw.svg" alt="" loading="lazy"></span></p>
 </div></section>
 <section><div absolute="true"><h3 id="order-is-not-enough">Order is not enough</h3>
 <ul>
@@ -321,7 +321,7 @@
 </li>
 </ul>
 </div></section>
-<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-1-excalidraw.svg" alt="" loading="lazy"></span></p>
+<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-1-excalidraw.svg" alt="" loading="lazy"></span></p>
 <p>How does a real host do this for millions of repositories?</p>
 </div></section>
 <section><div absolute="true"><h3 id="spokes-github-s-answer">Spokes: GitHub's Answer</h3>
@@ -357,7 +357,7 @@
 <ul>
 <li>A proxy runs a three-phase commit across the replicas. Each one locks the ref and checks the old value: CAS, on every replica.</li>
 </ul>
-<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-2-excalidraw.svg" alt="" loading="lazy"></span></p>
+<p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-2-excalidraw.svg" alt="" loading="lazy"></span></p>
 </div></section>
 <section><div absolute="true"><h4 id="one-ref-one-update-at-a-time">One ref, one update at a time</h4>
 <ul>
@@ -366,7 +366,7 @@
 <li>One push once triggered over a hundred internal ref updates. GitHub coalesced them and put users' updates first.</li>
 </ul>
 </div></section>
-<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-3-excalidraw.svg" alt="" loading="lazy"></span></p>
+<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-3-excalidraw.svg" alt="" loading="lazy"></span></p>
 <ul>
 <li>A team never notices. Thousands of pushers, and agents, all on <code>main</code>? They queue.</li>
 </ul>
@@ -397,7 +397,7 @@
 <li>A merge commit has two parents. History is a graph, not a chain.</li>
 </ul>
 </div></section>
-<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-4-excalidraw.svg" alt="" loading="lazy"></span></p>
+<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-4-excalidraw.svg" alt="" loading="lazy"></span></p>
 </div></section>
 <section><div absolute="true"><h4 id="at-monorepo-scale">At monorepo scale</h4>
 <ul>
@@ -441,7 +441,7 @@
 <li>Git repos on local disks are warm caches. A missing one is rebuilt from the WAL.</li>
 </ul>
 </div></section>
-<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-5-excalidraw.svg" alt="" loading="lazy"></span></p>
+<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-5-excalidraw.svg" alt="" loading="lazy"></span></p>
 </div></section>
 <section><div absolute="true"><h4 id="why-it-beats-spokes">Why it beats Spokes</h4>
 <ul>
@@ -462,7 +462,7 @@
 <li>Creating a changeset needs no locks. Moving <code>main</code> is a separate CAS on a single Spanner row.</li>
 </ul>
 </div></section>
-<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-6-excalidraw.svg" alt="" loading="lazy"></span></p>
+<section><div absolute="true"><p><span class="internal-embed image-embed" alt=""><img src="x-version-control-in-the-age-of-ai-6-excalidraw.svg" alt="" loading="lazy"></span></p>
 </div></section>
 <section><div absolute="true"><h4 id="immutability-does-the-rest">Immutability does the rest</h4>
 <ul>

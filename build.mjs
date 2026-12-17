@@ -39,13 +39,19 @@ function walk(dir, out = []) {
 }
 
 const vaultFiles = walk(VAULT);
-// Obsidian resolves [[links]] by basename or by vault-relative path
+// Obsidian resolves [[links]] by basename or by vault-relative path.
+// When several files share a basename, prefer the shortest vault-relative path
+// (then alphabetically), matching how Obsidian picks among duplicate names.
 const byName = new Map();
 const byRelPath = new Map();
 for (const f of vaultFiles) {
   const base = path.basename(f).toLowerCase();
-  if (!byName.has(base)) byName.set(base, f);
-  byRelPath.set(path.relative(VAULT, f).toLowerCase(), f);
+  const rel = path.relative(VAULT, f).toLowerCase();
+  const prev = byName.get(base);
+  if (!prev || rel.length < prev.rel.length || (rel.length === prev.rel.length && rel < prev.rel)) {
+    byName.set(base, { rel, file: f });
+  }
+  byRelPath.set(rel, f);
 }
 
 function resolveVaultFile(target, fromFile) {
@@ -55,7 +61,7 @@ function resolveVaultFile(target, fromFile) {
     const rel = path.normalize(path.join(path.dirname(path.relative(VAULT, fromFile)), c)).toLowerCase();
     if (byRelPath.has(rel)) return byRelPath.get(rel);
     if (byRelPath.has(c.toLowerCase())) return byRelPath.get(c.toLowerCase());
-    if (byName.has(path.basename(c).toLowerCase())) return byName.get(path.basename(c).toLowerCase());
+    if (byName.has(path.basename(c).toLowerCase())) return byName.get(path.basename(c).toLowerCase()).file;
   }
   return null;
 }
