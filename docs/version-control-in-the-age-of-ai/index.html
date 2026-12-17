@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<link rel="alternate" type="application/rss+xml" title="Aalhad Sawane" href="https://aalhadsawane.github.io/feed.xml">
+<meta name="google-site-verification" content="xEC7ger7g3AsJDLBAKEfq8Mrjv3O3CeYZbuOdio93XY">
+<title>Version Control in the Age of AI: Why Anthropic Replaced Git? · Aalhad Sawane</title>
+<meta name="description" content="What does a &amp;quot;complete copy&amp;quot; actually contain?">
+<meta property="og:description" content="What does a &amp;quot;complete copy&amp;quot; actually contain?">
+<meta property="og:title" content="Version Control in the Age of AI: Why Anthropic Replaced Git? · Aalhad Sawane">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://aalhadsawane.github.io/version-control-in-the-age-of-ai/">
+<meta property="og:image" content="https://aalhadsawane.github.io/version-control-in-the-age-of-ai/s/1.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://aalhadsawane.github.io/version-control-in-the-age-of-ai/s/1.jpg">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/hljs.css">
+<link rel="stylesheet" href="../assets/user.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/share.js" defer></script>
+</head>
+<body>
+<div class="markdown-preview-view markdown-rendered">
+<div class="markdown-preview-sizer">
+<header class="site-header"><a class="site-name" href="../">Aalhad Sawane</a><nav class="top-links"><a class="subscribe-link" href="../subscribe/">subscribe</a><a class="profile-link" href="../profile/"><mark>profile</mark></a></nav></header>
+<p class="post-meta">17 Dec 2026 · 34 min read</p>
+<div class="slides-cta-row"><a class="slides-cta" href="slides.html"><svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>View as slides<svg class="arrow" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8h15m-5-5 5 5-5 5"/></svg></a></div>
+<article data-slides="56">
+<h1 id="version-control-in-the-age-of-ai-why-anthropic-replaced-git">Version Control in the Age of AI: Why Anthropic Replaced Git?</h1>
+<ul>
+<li>May 2026: Anthropic merges about 2,500 changes per day.</li>
+<li>September 2026: over 30,000.</li>
+<li>Source control became their biggest bottleneck. Not writing code.</li>
+<li>They replaced git across their monorepo in five months.</li>
+<li>Same year, Cursor built its own git host.</li>
+<li>Git has been the standard for two decades. Why are AI companies rebuilding around it?</li>
+</ul>
+<hr class="slide-break" id="s-2">
+<h3 id="git-back-to-where-it-started">Git: back to where it started*</h3>
+<h4 id="built-for-no-central-server">Built for no central server</h4>
+<ul>
+<li>Git was built for the Linux kernel: many maintainers, no single central server.</li>
+<li>So every clone is a complete repository.
+<ul>
+<li>Reads history, computes diffs, checks out any revision. Offline.</li>
+</ul>
+</li>
+<li>Any copy can act as the server. The one on a host is nothing special.</li>
+<li>The assumption: users are often offline, so each one needs everything locally.</li>
+</ul>
+<p>What does a &quot;complete copy&quot; actually contain?</p>
+<p>*where distributed version control systems started, before that centralised version control systems like SVN existed.</p>
+<hr class="slide-break" id="s-3">
+<h4 id="remembering-every-version">Remembering every version</h4>
+<ul>
+<li>Take a small project: a <code>README.md</code> and a <code>src</code> folder holding <code>app.py</code>.</li>
+<li>A repository must be able to restore any past version of it.</li>
+<li>Simplest way: save a full copy of the project at every version.</li>
+<li>But a typical change touches only a few files. The rest stay identical.</li>
+</ul>
+<hr class="slide-break" id="s-4">
+<h4 id="full-copies-repeat-the-unchanged-files">Full copies repeat the unchanged files</h4>
+<ul>
+<li>Version 2 changed only app.py. README.md is stored again anyway.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-0-excalidraw.svg" alt="" loading="lazy"></span>  How do we avoid storing the same content twice?</p>
+<hr class="slide-break" id="s-5">
+<h4 id="store-each-content-once">Store each content once</h4>
+<ul>
+<li>Keep one copy of each distinct file content. Every version that contains it reuses it.</li>
+<li>To tell whether a content is already stored, look it up by its hash.</li>
+<li><mark>Hash</mark>: a fixed-size value computed from content. Same content, same hash. Different content, different hash*. (1:1 mapping)</li>
+</ul>
+<p>So what exactly does git store under each hash?</p>
+<hr class="slide-break" id="s-6">
+<h4 id="git-stores-objects">Git stores objects</h4>
+<ul>
+<li>Git's answer: it stores <mark>objects</mark>.</li>
+<li><mark>Object ID</mark>: the <strong>hash</strong> of an object's contents. It identifies the object.
+<ul>
+<li>this article uses Object hash interchangeably with Object ID</li>
+</ul>
+</li>
+<li><mark>Object database</mark>: the store. A <strong>mapping</strong> from <em>object ID</em> to <em>object</em>.</li>
+<li>Git computes an object’s ID from its contents and stores it under that ID. Give Git an ID, and it can retrieve the object.</li>
+<li>This is <mark>content-addressable storage</mark>: <strong>the content determines its address</strong>, rather than a name or location. Identical contents produce the same ID.</li>
+<li><mark>At its core, git is this key-value store.</mark></li>
+<li>Everything else is built from objects referring to other objects by object hash.</li>
+</ul>
+<hr class="slide-break" id="s-7">
+<h4 id="our-project-in-the-object-database">Our project in the object database</h4>
+<p>Objects come in three types: blob, tree and commit. <span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-6-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-8">
+<h4 id="a-file-s-content-is-a-blob">A file's content is a blob</h4>
+<ul>
+<li>Git stores each file's content as a <mark>blob</mark>, filed under the hash of that content.</li>
+<li>The store is a plain lookup: hash in, content out.</li>
+<li>A blob holds only content. No file name, not even &quot;<code>README.md</code>&quot;.</li>
+<li>Two files with identical content, in any folder, in any version, share one blob.</li>
+</ul>
+<hr class="slide-break" id="s-9">
+<h4 id="our-project-as-blobs">Our project as blobs</h4>
+<ul>
+<li>Two files, so two blobs.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-1-excalidraw.svg" alt="" loading="lazy"></span></p>
+<p>If blobs carry no names, where do names and folders live?</p>
+<hr class="slide-break" id="s-10">
+<h4 id="names-and-folders-live-in-tree-objects">Names and folders live in Tree objects</h4>
+<ul>
+<li><strong><mark>Tree</mark>:</strong> Represents a directory, listing its entries by name, each with a file mode, object type, and object hash.</li>
+<li>An entry refers to a blob (file) or another tree (subdirectory).</li>
+<li>A tree’s hash is computed from its contents, including references to child objects.</li>
+<li>So the top-level tree's hash fingerprints the whole project. Change any file anywhere and it changes.</li>
+</ul>
+<hr class="slide-break" id="s-11">
+<h4 id="our-project-as-trees">Our project as trees</h4>
+<ul>
+<li>top-level folder: the top-level tree. <code>README.md</code> points to its blob, <code>src</code> points to the <code>src</code> tree.</li>
+<li><code>src</code> folder: the src tree. app.py points to its blob.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-2-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<p>One hash now identifies a whole version. How does git attach history to it?</p>
+<hr class="slide-break" id="s-12">
+<h4 id="a-commit-ties-a-tree-to-history">A commit ties a tree to history</h4>
+<ul>
+<li><mark>Commit</mark>: a stored record of one saved version.</li>
+<li>It holds:
+<ul>
+<li>The hash of the <strong>top-level tree:</strong> that is the snapshot.</li>
+<li>The hash of its <strong>parent commit</strong>: the version this one was made from.</li>
+<li>The author, the date and a message.</li>
+</ul>
+</li>
+<li>A commit is mapped to its own hash, like every other object.</li>
+</ul>
+<hr class="slide-break" id="s-13">
+<h4 id="a-commit-points-to-the-top-level-tree">A commit points to the top-level tree</h4>
+<ul>
+<li>The first commit has no parent, so that entry is absent.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-3-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<p>Now edit one file and commit again. How much of this has to be stored again?</p>
+<hr class="slide-break" id="s-14">
+<h4 id="editing-one-file">Editing one file</h4>
+<ul>
+<li>Say we edit app.py and commit.</li>
+<li>New content, new hash: a new blob.</li>
+<li>The <code>src</code> tree lists that hash, so its entries changed: a new <code>src</code> tree.</li>
+<li>The top-level tree lists the <code>src</code> tree's hash: a new top-level tree.</li>
+<li>The new commit points to the new top-level tree, with the old commit as its parent.</li>
+<li><code>README.md</code> didn't change. The new top-level tree points to the same blob.</li>
+</ul>
+<hr class="slide-break" id="s-15">
+<h4 id="four-new-objects-everything-else-reused">Four new objects, everything else reused</h4>
+<ul>
+<li>Blue: the four new objects. Old objects stay exactly as they were.</li>
+<li>Git never edits an object, it only adds. (An object's ID is the hash of its content, so an edited object would be a different object.)</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-4-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-16">
+<p>With every version kept, how does git walk back through them?</p>
+<h4 id="history-is-a-chain-of-commits">History is a chain of commits</h4>
+<ul>
+<li>Each commit names its parent, so versions form a chain.</li>
+<li>To read history:
+<ol>
+<li>Read the newest commit.</li>
+<li>It names its parent. Read that.</li>
+<li>Repeat until a commit has no parent.</li>
+</ol>
+</li>
+</ul>
+<hr class="slide-break" id="s-17">
+<h4 id="reading-history-one-commit-at-a-time">Reading history, one commit at a time</h4>
+<ul>
+<li>A parent's hash is known only after reading its child. Each step waits for the one before.</li>
+<li>The same holds inside a snapshot: top-level tree, then subtrees, then blobs.</li>
+<li>(Keep this in mind for when objects sit on different machines.)</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-5-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<p>The walk starts at the newest commit. But how do we know which one that is?</p>
+<hr class="slide-break" id="s-18">
+<h4 id="a-ref-is-just-a-plaintext-file-holding-an-object-id">A ref is just a plaintext file holding an object ID</h4>
+<ul>
+<li><mark>Ref</mark>: short for reference. A plain text file whose entire content is one object ID.</li>
+<li>Its name is its path under <code>.git/refs</code></li>
+<li>To use a ref:
+<ul>
+<li>Read the file, then get that object ID from the object database.</li>
+</ul>
+</li>
+<li>To change a ref: overwrite the file.</li>
+<li>A ref is not an object. It is not hashed and not in the object database.</li>
+<li><mark>Repository</mark>: an object database + a collection of refs.</li>
+</ul>
+<hr class="slide-break" id="s-19">
+<h4 id="a-ref-is-a-pointer-or-a-reference-to-an-object">A ref is a pointer, or a &quot;reference&quot;, to an object</h4>
+<ul>
+<li>In the following diagram, two files: <code>refs/heads/main</code> and <code>refs/heads/feature</code> are two refs pointing to two commits. Each stores the ID of the commit object to which it points.</li>
+</ul>
+<p>The <code>refs/heads/</code> prefix identifies local branch refs, distinguishing them from remote-tracking refs under <code>refs/remotes/</code> and tags under <code>refs/tags/</code>.</p>
+<hr class="slide-break" id="s-20">
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-9-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-21">
+<h4 id="what-refs-are-used-for">What refs are used for</h4>
+<ul>
+<li><mark>Branch</mark>: a ref under <code>.git/refs/heads</code>. It names the tip, the latest commit on that line of work. Parent pointers give the rest of the history.</li>
+<li>Creating a branch just means writing a new file holding an existing commit's object ID.</li>
+<li><mark>Tag</mark>: a ref under <code>.git/refs/tags</code>. By convention it keeps naming the same commit.</li>
+<li><mark>Remote-tracking ref</mark>: a ref under <code>.git/refs/remotes</code>, such as <code>refs/remotes/origin/main</code>. It records where <code>main</code> pointed on the remote the last time you fetched or pushed.
+<ul>
+<li>Git updates it on fetch and push. You never commit onto it. (Checking it out gives a detached HEAD.)</li>
+</ul>
+</li>
+</ul>
+<hr class="slide-break" id="s-22">
+<h4 id="the-ref-moves-the-commits-stay">The ref moves, the commits stay</h4>
+<ul>
+<li>A new commit is added to the object database. Then the branch's ref is overwritten with its object ID.</li>
+<li>Objects never change. A ref is the one thing that does. <span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-8-excalidraw.svg" alt="wide" loading="lazy"></span>  With several branches, which ref moves when you commit?</li>
+</ul>
+<hr class="slide-break" id="s-23">
+<h4 id="head-says-which-branch-you-are-on">HEAD says which branch you are on*</h4>
+<ul>
+<li><mark>HEAD</mark>: the file <code>.git/HEAD</code>. It is also a ref, but (often*) a symbolic one.</li>
+<li><mark>Symbolic ref</mark>: a ref that names another ref instead of an object ID.</li>
+<li>Usually HEAD has the text <code>ref: refs/heads/main</code></li>
+<li>So HEAD reaches a commit in two hops: HEAD, then the branch, then its tip.</li>
+<li>HEAD does not store &quot;the latest commit&quot;. It stores a branch name. The branch holds the commit.</li>
+<li>On commit:
+<ol>
+<li>The new commit's parent is the commit HEAD resolves to.</li>
+<li>Git updates the branch ref. HEAD itself is untouched.</li>
+</ol>
+</li>
+<li>Switching branches rewrites only the text in HEAD.</li>
+</ul>
+<p>*with the exception of a detached HEAD, where HEAD is a regular <code>ref</code> (and not a symbolic ref) to a specific commit.</p>
+<hr class="slide-break" id="s-24">
+<h4 id="head-a-branch-a-commit">HEAD, a branch, a commit</h4>
+<ul>
+<li>HEAD names main. Main names its tip. Feature is not involved.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-10-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<p>What if HEAD names no branch?</p>
+<hr class="slide-break" id="s-25">
+<h4 id="detached-head">Detached HEAD</h4>
+<ul>
+<li>HEAD can hold a raw object ID instead. This is a <mark>detached HEAD</mark>. Basically HEAD being a regular <code>ref</code> instead of a symbolic ref.</li>
+<li>Happens when you check out a specific commit, a tag or a remote branch. HEAD refers to that commit.</li>
+<li>If you are on a detached HEAD, a new commit now moves HEAD itself. No branch ref follows it.</li>
+<li>If you checkout to another branch or commit without making a branch at current HEAD, the commit you just made (blue <code>3a49</code>) becomes unreachable.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-11-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-26">
+<h4 id="a-push-has-two-steps">A push has two steps</h4>
+<ol>
+<li>Send the new objects.</li>
+<li>Update the ref to point at the new commit.</li>
+</ol>
+<ul>
+<li>Step 1 changes nothing visible. Step 2 publishes the push.</li>
+<li>Step 2 is conditional: update <code>main</code>, but only if it still points to the old commit.</li>
+<li><mark>Compare-and-swap</mark> (CAS): update a value only if it still equals what you expected. Otherwise, fail.</li>
+<li>Two people push at once? One wins. The other fails, fetches, rebases and pushes again.</li>
+<li>(Every push, from anyone, ends in this one conditional update on a ref. Remember that.)</li>
+</ul>
+<hr class="slide-break" id="s-27">
+<h4 id="the-server-after-step-1">The server after step 1</h4>
+<ul>
+<li>The new commit is on the server, but unreachable: no ref leads to it, so nobody else can see it.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-7-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<p>A host keeps the repository on several machines. What happens to step 2 there?</p>
+<hr class="slide-break" id="s-28">
+<h3 id="hosting-git-replicas-must-agree">Hosting git: replicas must agree</h3>
+<h4 id="objects-replicate-easily-refs-don-t">Objects replicate easily, refs don't</h4>
+<ul>
+<li>A host keeps several <mark>replicas</mark> of each repository, for durability and read capacity. Every push must reach all of them.</li>
+<li><strong>Objects:</strong> immutable, and a hash names exactly one content. Replicas can't conflict. A missing object is just copied.</li>
+<li><strong>Refs:</strong> overwritten in place. Replicas can disagree on where <code>main</code> points.</li>
+</ul>
+<p>What goes wrong in disagreement?</p>
+<hr class="slide-break" id="s-29">
+<h4 id="two-replicas-two-histories">Two replicas, two histories</h4>
+<ul>
+<li><strong>Stale read:</strong> Alice's push reached Replica A only. Bob fetches from B and misses a push that was already acknowledged.</li>
+<li><strong>Split histories:</strong> Bob pushes to B, based on the old <code>main</code>. B's CAS passes, because B's <code>main</code> is still old. A's passed too.</li>
+</ul>
+<hr class="slide-break" id="s-30">
+<p><span class="internal-embed image-embed" alt="wide"><img src="version-control-in-the-age-of-ai-12-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<ul>
+<li>Both pushes were acknowledged. <code>main</code> now has two histories! Shouldn't be permissible.</li>
+</ul>
+<hr class="slide-break" id="s-31">
+<h4 id="strong-consistency-one-write-replica">Strong consistency: one write replica</h4>
+<ul>
+<li>Send every ref update through one <mark>primary</mark>. It fixes the order. <mark>Read replicas</mark> replay its <mark>write-ahead log</mark> (WAL).</li>
+<li>Replicas now behave like one copy: <mark>strong consistency</mark>.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-excalidraw.svg" alt="" loading="lazy"></span></p>
+<p>What happens when the primary crashes?</p>
+<hr class="slide-break" id="s-32">
+<h4 id="failover-with-raft">Failover with Raft</h4>
+<ul>
+<li><mark>Raft</mark> replicates the WAL and elects the new primary. An update is committed once a majority holds its entry.</li>
+<li>A replica votes only for a candidate whose log is at least as up to date as its own. So the winner has every committed update.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-0-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-33">
+<h3 id="order-is-not-enough">Order is not enough</h3>
+<ul>
+<li>
+<p>A valid ordering alone still allows stale data: a cut-off node can serve an older <code>main</code> from a valid past state even when operations follow a consistent sequence.</p>
+</li>
+<li>
+<p><mark>Serializability</mark> only requires some valid serial order of operations, so a read ordered before a concurrent or later-observed write can legally return older state.</p>
+</li>
+<li>
+<p><mark>Linearizability</mark> requires both a single order and real-time alignment: once a write is acknowledged, every subsequent read in real time must reflect it and include the latest commits.</p>
+</li>
+<li>
+<p>To guarantee linearizability on reads, the serving node confirms it is still current — either by checking with a majority or holding a time-bound lease.</p>
+</li>
+</ul>
+<hr class="slide-break" id="s-34">
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-1-excalidraw.svg" alt="" loading="lazy"></span></p>
+<p>How does a real host do this for millions of repositories?</p>
+<hr class="slide-break" id="s-35">
+<h3 id="spokes-github-s-answer">Spokes: GitHub's Answer</h3>
+<ul>
+<li>
+<p><mark>Replicating data across separate machines</mark> removes single-machine failure</p>
+</li>
+<li>
+<p>Keeping at least three copies in different physical racks protects against rack and power loss</p>
+</li>
+<li>
+<p>Having no single designated leader avoids leader-election delays when a machine fails</p>
+</li>
+</ul>
+<hr class="slide-break" id="s-36">
+<h3 id="majority-agreement-and-reading">Majority Agreement and Reading</h3>
+<ul>
+<li>
+<p>A change is accepted only if <mark>a majority of copies apply the exact same update</mark></p>
+</li>
+<li>
+<p>If a majority cannot be reached, the change is rejected so conflicting histories cannot form</p>
+</li>
+<li>
+<p>Reads go to a copy known to have the latest state</p>
+</li>
+<li>
+<p>Any copy that falls behind or disagrees is marked unhealthy and repaired from a healthy copy</p>
+</li>
+</ul>
+<hr class="slide-break" id="s-37">
+<h4 id="a-ref-update-is-a-transaction">A ref update is a transaction</h4>
+<ul>
+<li>A proxy runs a three-phase commit across the replicas. Each one locks the ref and checks the old value: CAS, on every replica.</li>
+</ul>
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-2-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-38">
+<h4 id="one-ref-one-update-at-a-time">One ref, one update at a time</h4>
+<ul>
+<li>The lock serializes updates to a ref. Each costs about four round trips between replicas, at 60 to 80 ms per trip across the US.</li>
+<li>So updates per second on one repository are bounded by latency. GitHub's target: a few per second.</li>
+<li>One push once triggered over a hundred internal ref updates. GitHub coalesced them and put users' updates first.</li>
+</ul>
+<hr class="slide-break" id="s-39">
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-3-excalidraw.svg" alt="" loading="lazy"></span></p>
+<ul>
+<li>A team never notices. Thousands of pushers, and agents, all on <code>main</code>? They queue.</li>
+</ul>
+<p>Writes are one pressure. What about a repository that is itself enormous?</p>
+<hr class="slide-break" id="s-40">
+<h3 id="monorepos-when-the-repository-is-enormous">Monorepos: when the repository is enormous</h3>
+<h4 id="every-clone-is-everything">Every clone is everything</h4>
+<ul>
+<li><mark>Monorepo</mark>: one repository for a whole company's code.</li>
+<li>Git still assumes every clone is complete.</li>
+<li>Microsoft's Windows repo: about 3.5 million files, about 300 GB. Clones took hours, <code>git status</code> took minutes.</li>
+</ul>
+<hr class="slide-break" id="s-41">
+<h4 id="vfs-for-git-and-scalar-fetch-less">VFS for Git and Scalar: fetch less</h4>
+<ul>
+<li><mark>VFS for Git</mark>: a virtual filesystem. Files look present, and their objects download on first read.</li>
+<li><mark>Scalar</mark>: partial clone (objects on demand), sparse checkout (only some folders), background maintenance. Now part of git.</li>
+<li>Lazy fetching is safe because objects are immutable. A hash can't fetch the wrong version.</li>
+<li>Still git: every change still lands by merging a private line into <code>main</code>.</li>
+</ul>
+<p>What does merging cost at this scale?</p>
+<hr class="slide-break" id="s-42">
+<h3 id="merge-conflicts-the-price-of-distribution">Merge conflicts: the price of distribution</h3>
+<h4 id="diverge-first-merge-later">Diverge first, merge later</h4>
+<ul>
+<li>Every clone commits on its own line, offline. Reconciling is deferred.</li>
+<li><mark>Three-way merge</mark>: compare both sides with their common ancestor. Both changed the same lines? <mark>Merge conflict</mark>. A human resolves it.</li>
+<li>A merge commit has two parents. History is a graph, not a chain.</li>
+</ul>
+<hr class="slide-break" id="s-43">
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-4-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-44">
+<h4 id="at-monorepo-scale">At monorepo scale</h4>
+<ul>
+<li>Thousands of lines diverge from <code>main</code> every day. Each push: CAS fails, fetch, rebase, retry.</li>
+<li>The graph grows. Finding common ancestors and walking history get slower. (Git added commit-graph files just for this.)</li>
+<li>(Aside: <mark>Pijul</mark> stores history as patches, not snapshots. Independent patches commute, so order stops mattering, and a conflict is a recorded state, not a blocker. It fixes merging, not hosting.)</li>
+</ul>
+<p>What if nobody kept a private line at all?</p>
+<hr class="slide-break" id="s-45">
+<h3 id="centralised-again">Centralised, again</h3>
+<h4 id="before-git-there-was-one-server">Before git, there was one server</h4>
+<ul>
+<li>CVS, then SVN (2000): one server holds history. Clients check out one version. Every commit goes straight to the server, which numbers it.</li>
+<li>Ordering was trivial: there was only one place to commit.</li>
+<li>The cost: no offline work, one server to trust and keep alive. Git (2005) won by dropping it.</li>
+</ul>
+<hr class="slide-break" id="s-46">
+<h4 id="big-companies-quietly-went-back">Big companies quietly went back</h4>
+<ul>
+<li><strong>Google, Piper:</strong> one monorepo, one trunk, commits go to the server. Built on Spanner. Workspaces live in a cloud filesystem (CitC).</li>
+<li><strong>Meta, Sapling:</strong> EdenFS (virtual filesystem) and Mononoke (server). Commits are still local, but history is fetched lazily from the server.</li>
+<li>Same pattern: the server holds the truth, clients hold only what they touch, one trunk to order.</li>
+</ul>
+<p>These were built for humans. What changes with agents?</p>
+<hr class="slide-break" id="s-47">
+<h3 id="agents-change-the-load">Agents change the load</h3>
+<ul>
+<li>Anthropic: about 2,500 merges/day in May 2026, over 30,000 by September. Engineers run many agents in parallel.</li>
+<li>About 25 million CI checkouts a day, of a working copy over 25 GB.</li>
+<li>Agents and CI jobs are always online. Git's offline-first design buys nothing and costs a full copy each time.</li>
+<li>And every merge is still a CAS on one <code>main</code>.</li>
+</ul>
+<p>Two answers: Cursor kept git. Anthropic didn't.</p>
+<hr class="slide-break" id="s-48">
+<h3 id="cursor-s-continuity-git-on-a-log-in-s3">Cursor's Continuity: git on a log in S3</h3>
+<h4 id="the-source-of-truth-moves-to-object-storage">The source of truth moves to object storage</h4>
+<ul>
+<li>Each push is written to S3 as one <mark>WAL entry</mark> object. A push is acknowledged only once it is persisted.</li>
+<li>A <mark>WAL index</mark> object lists the entries. Appending to it is an atomic CAS on S3. The loser refetches, rebases and retries. Every push is linearizable.</li>
+<li>Any server can accept a push. CAS guards correctness, so no election, no consensus among servers.</li>
+<li>Git repos on local disks are warm caches. A missing one is rebuilt from the WAL.</li>
+</ul>
+<hr class="slide-break" id="s-49">
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-5-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-50">
+<h4 id="why-it-beats-spokes">Why it beats Spokes</h4>
+<ul>
+<li>Spokes: more replicas, slower pushes. Every copy must stay correct.</li>
+<li>Continuity: S3 owns durability and order. A replica is disposable; it checks freshness with a conditional GET.</li>
+<li>Cursor reports 120 pushes/s on S3 Standard and over 300/s on S3 Express One Zone, with reads scaling across up to 100 replicas.</li>
+<li>Still git's model: packfiles, full repositories, one CAS per push.</li>
+</ul>
+<p>What if you drop git's model too?</p>
+<hr class="slide-break" id="s-51">
+<h3 id="scion-anthropic-drops-git">Scion: Anthropic drops git</h3>
+<h4 id="changesets-in-a-log">Changesets in a log</h4>
+<ul>
+<li>A <mark>changeset</mark> is an entry in a write-ahead log. It lists the files changed against its first parent, with content-addressed pointers to their blobs.</li>
+<li>No stored trees. Trees, blame and history are <mark>derived data</mark>, computed on the server.</li>
+<li>Commits, rebases and merges all happen on the server. Nothing to push.</li>
+<li>Changesets live in Spanner. Blobs live in cloud storage.</li>
+<li>Creating a changeset needs no locks. Moving <code>main</code> is a separate CAS on a single Spanner row.</li>
+</ul>
+<hr class="slide-break" id="s-52">
+<p><span class="internal-embed image-embed" alt=""><img src="version-control-in-the-age-of-ai-6-excalidraw.svg" alt="" loading="lazy"></span></p>
+<hr class="slide-break" id="s-53">
+<h4 id="immutability-does-the-rest">Immutability does the rest</h4>
+<ul>
+<li>Data is content-addressed and never changes, so cache tiers absorb reads: over 99% hit rate at each tier.</li>
+<li>Clients fetch only the trees and blobs they need.</li>
+<li>Results: 200x smaller CPU and memory than the old git mirrors, a 25% CPU win in CI, checkouts from minutes to seconds.</li>
+<li>No global lock on the merge queue. Concurrent changes can conflict; tests after merge catch them, and Claude fixes them.</li>
+<li>Built by seven people in five months.</li>
+</ul>
+<hr class="slide-break" id="s-54">
+<h4 id="the-same-three-questions">The same three questions</h4>
+<table>
+<thead>
+<tr>
+<th>Tech</th>
+<th>Objects live</th>
+<th>Ref updates ordered by</th>
+<th>Full history held by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Git</td>
+<td>every clone</td>
+<td>each repo, locally</td>
+<td>every clone</td>
+</tr>
+<tr>
+<td>Spokes</td>
+<td>3+ replicas</td>
+<td>3PC across replicas</td>
+<td>every replica</td>
+</tr>
+<tr>
+<td>Piper, Sapling</td>
+<td>the server</td>
+<td>the server</td>
+<td>the server</td>
+</tr>
+<tr>
+<td>Continuity</td>
+<td>S3 + disk caches</td>
+<td>CAS on S3</td>
+<td>S3</td>
+</tr>
+<tr>
+<td>Scion</td>
+<td>cloud storage + caches</td>
+<td>CAS on a Spanner row</td>
+<td>the server</td>
+</tr>
+</tbody>
+</table>
+<p>Centralisation needs an owner. Who owns open source?</p>
+<hr class="slide-break" id="s-55">
+<h3 id="the-open-problem-open-source">The open problem: open source</h3>
+<ul>
+<li>Centralising works when one company owns the server and trusts every client.</li>
+<li>Open source has neither. Contributors are offline, untrusted, and spread across forks. Nobody owns, or pays for, the one server.</li>
+<li>Agents now open pull requests too. Who vouches for a change?</li>
+<li>So git's distributed model still fits open source. Making it work at agent-era volume is <mark>unsolved.</mark></li>
+</ul>
+<hr class="slide-break" id="s-56">
+<p>P.S. This article dragged on way too long, took forever to finish, and is a bit too much to read for one sitting. Last time I write something this long.</p>
+
+</article>
+<div class="slides-cta-row"><a class="slides-cta" href="slides.html"><svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>View as slides<svg class="arrow" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8h15m-5-5 5 5-5 5"/></svg></a></div>
+<form class="subscribe-form" action="https://api.follow.it/subscription-form/ek5XbW84cEkwU1RVckhTWVEzeWFaSlVaVHQwQVFON0JGOE5DejIzejlEcjVnMW94ZlQ4UE9lWDlYbjF6YjA0TGhCTGVJQ1pRclhxdDNpUWs1bWp2OWV6SEJPQk9ySkdBdURoV3NVa1F6Q1NqckRsTkQ2aUNSL1NEcXkrM2JlTU98RE9ITWtQRG9QTFdXTWtieDhLcjIzY0t6K1d4V0F2TVdkbVUyZWhXVXRGYz0=/8" method="post" target="_blank">
+<label for="email-post">Get new posts by email</label>
+<div class="subscribe-row"><input id="email-post" type="email" name="email" required placeholder="you@example.com" autocomplete="email"><button type="submit">Subscribe</button></div>
+</form>
+<footer class="site-footer"><a href="../">← all posts</a></footer>
+</div>
+</div>
+</body>
+</html>

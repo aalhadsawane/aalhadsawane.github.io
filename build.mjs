@@ -89,6 +89,28 @@ function parseDate(v) {
 
 const formatDate = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+const utcDateStr = (d) => d.toISOString().slice(0, 10);
+
+const feedStatePath = () => process.env.FEED_STATE || path.join(ROOT, "feed-state.json");
+
+// Add (or replace) a top-level property in a note's YAML frontmatter without
+// touching the rest of the file.
+function setFrontmatterField(raw, key, value) {
+  const open = raw.match(/^---(\r?\n)/);
+  if (!open) return raw;
+  const rest = raw.slice(open[0].length);
+  const close = rest.match(/\r?\n---[ \t]*(?:\r?\n|$)/);
+  if (!close) return raw;
+  const sep = open[1];
+  const head = rest.slice(0, close.index);
+  const tail = rest.slice(close.index);
+  const lineRe = new RegExp(`^${key}[ \\t]*:.*$`, "m");
+  const nextHead = lineRe.test(head)
+    ? head.replace(lineRe, `${key}: ${value}`)
+    : (head ? head + sep : "") + `${key}: ${value}`;
+  return `---${sep}${nextHead}${tail}`;
+}
+
 // Split on a line pattern, ignoring matches inside fenced code blocks
 function splitOutsideFences(src, lineRe) {
   const parts = [[]];
@@ -592,7 +614,7 @@ function sharePage(post, n, slideHtml) {
 // publish.sh (PERSIST_FEED=1); builds for preview or testing leave it alone.
 function writeFeed(posts) {
   if (!config.url) return;
-  const statePath = process.env.FEED_STATE || path.join(ROOT, "feed-state.json");
+  const statePath = feedStatePath();
   const existed = fs.existsSync(statePath);
   const state = existed ? JSON.parse(fs.readFileSync(statePath, "utf8")) : { posts: {} };
   const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
@@ -636,6 +658,9 @@ ${items.map(({ p, e }) => `<item>
 
 async function build() {
   const posts = [];
+  const pendingPublished = [];
+  const feedStateFile = feedStatePath();
+  const feedState = fs.existsSync(feedStateFile) ? JSON.parse(fs.readFileSync(feedStateFile, "utf8")) : { posts: {} };
   for (const file of vaultFiles) {
     if (!file.endsWith(".md") || file.endsWith(".excalidraw.md")) continue;
     const raw = fs.readFileSync(file, "utf8");
@@ -645,14 +670,25 @@ async function build() {
     if (!isPublished(parsed.data.publish)) continue;
     const name = path.basename(file, ".md");
     const stat = fs.statSync(file);
+    const slug = slugify(parsed.data.slug || name);
+    const storedPublished = parseDate(parsed.data.published);
+    // First publish: freeze the note's last-modified date into a `published` property.
+    // Posts already in the feed registry keep their original publish time instead;
+    // the note's `date` property remains an explicit manual override.
+    const date =
+      storedPublished ||
+      parseDate(parsed.data.date) ||
+      parseDate(feedState.posts?.[slug]?.published) ||
+      stat.mtime;
+    if (!storedPublished) pendingPublished.push({ file, value: utcDateStr(date) });
     posts.push({
       file,
       name,
       data: parsed.data,
       body: parsed.content,
-      slug: slugify(parsed.data.slug || name),
+      slug,
       title: parsed.data.title || firstHeading(parsed.content) || name,
-      date: parseDate(parsed.data.date) || stat.birthtime,
+      date,
     });
   }
   posts.sort((a, b) => b.date - a.date);
@@ -765,6 +801,15 @@ async function build() {
     fs.writeFileSync(path.join(OUT, "subscribe/index.html"), subscribePage());
   }
   writeFeed(posts);
+  // Only a real publish pins the date in the vault; dry runs leave the notes alone.
+  if (process.env.PERSIST_FEED === "1" && pendingPublished.length) {
+    for (const { file, value } of pendingPublished) {
+      const raw = fs.readFileSync(file, "utf8");
+      const updated = setFrontmatterField(raw, "published", value);
+      if (updated !== raw) fs.writeFileSync(file, updated);
+    }
+    console.log(`Pinned published date on ${pendingPublished.length} note(s)`);
+  }
 
   fs.writeFileSync(path.join(OUT, "index.html"), indexPage(posts));
   fs.writeFileSync(path.join(OUT, ".nojekyll"), "");

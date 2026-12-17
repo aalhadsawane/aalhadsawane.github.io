@@ -11,6 +11,8 @@ Blog built from the Obsidian vault at `~/Desktop/Obsidian Vaults/blog`
 Fixing a typo? Edit the note and run `./publish.sh` again; it rebuilds everything and pushes only what changed.
 (Renaming a note changes its URL; set a `slug:` property to keep it stable.)
 
+On a note's first publish, the build writes a `published: YYYY-MM-DD` property into its frontmatter using the note's last-modified date. Later edits and re-publishes leave that property alone, so the blog date stays fixed. `--dry-run` never modifies vault notes.
+
 That's it. Setting `publish: false` (or deleting the note) and re-running removes it.
 
 ## What the build does
@@ -29,7 +31,8 @@ That's it. Setting `publish: false` (or deleting the note) and re-running remove
 | property      | default                                   |
 |---------------|-------------------------------------------|
 | `title`       | first `# heading`, else filename          |
-| `date`        | file creation time (set this to pin it)   |
+| `published`   | set on first publish from the note's last-modified date (edit it to pin a different date) |
+| `date`        | legacy manual override for `published`    |
 | `description` | first paragraph                           |
 | `slug`        | filename, lowercased and hyphenated       |
 
@@ -57,6 +60,6 @@ Editing a post later changes nothing in the item list, so it never re-sends.
 - Edit / typo fix / re-publish: same guid, no new item, no email.
 - Unpublish then publish again: still the same guid, no email.
 - A new `slug:` (or renaming the note file) *is* a new post, so it would be sent again.
-- `./publish.sh --dry-run` never touches `feed-state.json`.
+- `./publish.sh --dry-run` never touches `feed-state.json` or note properties.
 - `subscribeUrl` in `site.config.json` (optional): once follow.it gives you a sign-up page, put its
   URL there and the "subscribe" link points to it instead of the raw feed.
