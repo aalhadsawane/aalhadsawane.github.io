@@ -1,6 +1,6 @@
 # aalhadsawane.github.io
 
-Blog built from the Obsidian vault at `~/Desktop/Obsidian Vaults/blog`
+Blog built from the Obsidian vault at `~/ObsidianVaults/blog`
 (path set in `site.config.json`).
 
 ## Publishing
