@@ -5,8 +5,15 @@
 <link>https://aalhadsawane.github.io/</link>
 <description>a personal blog</description>
 <language>en</language>
-<lastBuildDate>Thu, 17 Dec 2026 07:01:54 GMT</lastBuildDate>
+<lastBuildDate>Sat, 19 Dec 2026 19:04:39 GMT</lastBuildDate>
 <atom:link href="https://aalhadsawane.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+<item>
+<title>Asynchronous I/O from First Principles</title>
+<link>https://aalhadsawane.github.io/asynchronous-io-from-first-principles/</link>
+<guid isPermaLink="false">https://aalhadsawane.github.io/asynchronous-io-from-first-principles/</guid>
+<pubDate>Sat, 19 Dec 2026 19:04:39 GMT</pubDate>
+<description>Starting from a load testing framework: what asynchronous I/O really is, how threads, coroutines, asyncio, greenlet, the event loop, and the kernel deliver it, and how to use it well.</description>
+</item>
 <item>
 <title>Version Control in the Age of AI: Why Anthropic Replaced Git?</title>
 <link>https://aalhadsawane.github.io/version-control-in-the-age-of-ai/</link>

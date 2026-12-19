@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<link rel="alternate" type="application/rss+xml" title="Aalhad Sawane" href="https://aalhadsawane.github.io/feed.xml">
+<meta name="google-site-verification" content="xEC7ger7g3AsJDLBAKEfq8Mrjv3O3CeYZbuOdio93XY">
+<title>Asynchronous I/O from First Principles · Aalhad Sawane</title>
+<meta name="description" content="Starting from a load testing framework: what asynchronous I/O really is, how threads, coroutines, asyncio, greenlet, the event loop, and the kernel deliver it, and how to use it well.">
+<meta property="og:description" content="Starting from a load testing framework: what asynchronous I/O really is, how threads, coroutines, asyncio, greenlet, the event loop, and the kernel deliver it, and how to use it well.">
+<meta property="og:title" content="Asynchronous I/O from First Principles · Aalhad Sawane">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://aalhadsawane.github.io/asynchronous-io-from-first-principles/">
+<meta property="og:image" content="https://aalhadsawane.github.io/asynchronous-io-from-first-principles/s/1.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://aalhadsawane.github.io/asynchronous-io-from-first-principles/s/1.jpg">
+<link rel="stylesheet" href="../assets/base.css">
+<link rel="stylesheet" href="../assets/hljs.css">
+<link rel="stylesheet" href="../assets/user.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/share.js" defer></script>
+</head>
+<body>
+<div class="markdown-preview-view markdown-rendered">
+<div class="markdown-preview-sizer">
+<header class="site-header"><a class="site-name" href="../">Aalhad Sawane</a><nav class="top-links"><a class="subscribe-link" href="../subscribe/">subscribe</a><a class="profile-link" href="../profile/"><mark>profile</mark></a></nav></header>
+<p class="post-meta">19 Dec 2026 · 27 min read</p>
+<div class="slides-cta-row"><a class="slides-cta" href="slides.html"><svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>View as slides<svg class="arrow" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8h15m-5-5 5 5-5 5"/></svg></a></div>
+<article data-slides="38">
+<h1 id="asynchronous-i-o-from-first-principles">Asynchronous I/O from First Principles</h1>
+<blockquote>
+<p>Aalhad Sawane, Dec 2026</p>
+</blockquote>
+<p>Last summer, during my internship, I built a load testing framework. During the course of that, I got the opportunity to dive into asynchronous I/O.</p>
+<hr class="slide-break" id="s-2">
+<h3 id="the-load-tester-generates-the-load">The load tester generates the load</h3>
+<ul>
+<li>A load tester is a client program that sends requests to an API to simulate load and measure how much the API can handle.</li>
+<li>A request <mark>in flight</mark> has been sent but not answered yet. It spends most of its life waiting, inside the load tester, for the API's response.</li>
+<li>I had to build this load tester for an HTTP/1.1 API, which led me to asynchronous I/O: concurrency on the load tester's side was the bottleneck.</li>
+</ul>
+<hr class="slide-break" id="s-3">
+<h3 id="http-1-1-allows-one-request-at-a-time-per-connection">HTTP/1.1 allows one request at a time per connection</h3>
+<ul>
+<li>HTTP/1.1 sends <strong>one request at a time</strong> on a connection; the next request on it waits for the previous response.</li>
+<li>So <em>each request in flight needs its own connection</em>. To send more load, the load tester needs more connections open at once.</li>
+<li>HTTP/2 multiplexes many requests over one connection, so connection count is not the limit there.</li>
+</ul>
+<hr class="slide-break" id="s-4">
+<h3 id="one-thread-per-connection-works-until-the-stacks-add-up">One thread per connection works, until the stacks add up</h3>
+<ul>
+<li><mark>Thread</mark>: a kernel-scheduled execution context with its own call stack.</li>
+<li>The kernel <strong>preempts</strong> threads at any point.</li>
+<li><mark>Context switch</mark>: the kernel saves one thread's state, loads another's, and hands over the CPU. <strong>This causes a delay.</strong></li>
+<li>One thread per connection: while one waits, the OS runs another; threads run in parallel across cores.</li>
+<li>Each thread reserves a <strong>large fixed stack</strong> plus kernel bookkeeping.</li>
+<li>At tens of thousands of requests, <strong>idle stacks dominate</strong>, causing tremendous underutilisation, also coming close to OOM errors. Can <strong>one thread</strong> do better?</li>
+</ul>
+<hr class="slide-break" id="s-5">
+<h3 id="asynchronous-i-o-decouples-starting-an-i-o-from-waiting-for-it">Asynchronous I/O decouples starting an I/O from waiting for it</h3>
+<ul>
+<li>A waiting request is <strong>not using the CPU</strong>. What if it started its I/O, <strong>stepped off the thread</strong>, and resumed when the response arrived? Allowing for other requests to do the same in the time while it waits for the response.</li>
+<li>Then <strong>one thread</strong> could keep <strong>thousands of requests</strong> in flight.</li>
+<li><mark>Asynchronous I/O</mark>: I/O where a task starts an operation without blocking on its result.</li>
+<li>The runtime and OS wait; when ready, the task resumes with the result.</li>
+</ul>
+<hr class="slide-break" id="s-6">
+<h3 id="a-regular-function-runs-from-entry-to-exit">A regular function runs from entry to exit</h3>
+<ul>
+<li>A regular function has one <strong>entry point</strong>: the line where it starts when called.</li>
+<li>It has one <strong>exit point</strong>: the return, where control goes back to its caller.</li>
+<li>Once called, it <strong>runs to completion</strong>; the caller gets control back <strong>only at that exit</strong>.
+<ul>
+<li>So a running function cannot <strong>pause halfway</strong>, yield the thread to another task, and continue later.</li>
+</ul>
+</li>
+<li>What would it take to let a function <strong>yield partway through and resume</strong>?</li>
+</ul>
+<hr class="slide-break" id="s-7">
+<h3 id="a-coroutine-can-pause-or-yield-at-explicit-points">A coroutine can pause or yield at explicit points</h3>
+<ul>
+<li><mark>Coroutine</mark>: a task that can pause or yield partway through and resume later.</li>
+<li>A coroutine can be <strong>one function</strong> or <strong>an entire call chain</strong>; both forms appear later.</li>
+<li>It still has <strong>one entry</strong> at the start and <strong>one final exit</strong> at the return.</li>
+<li>It also has <strong>explicit yield points</strong> in its code. Each is an exit when the coroutine yields and an entry when it resumes.</li>
+<li><mark>Yield</mark>: a coroutine pauses and hands control back, so another task can run; it resumes later at that same point.</li>
+<li>It yields and resumes <strong>only at those points</strong>, never at arbitrary lines.</li>
+</ul>
+<hr class="slide-break" id="s-8">
+<h3 id="one-entry-and-one-exit-or-explicit-yields-in-between">One entry and one exit, or explicit yields in between</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-7-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-9">
+<h3 id="many-tasks-share-one-thread">Many tasks share one thread</h3>
+<ul>
+<li><mark>Cooperative scheduling</mark>: the runtime <strong>never interrupts</strong> a coroutine; it yields only at a point the code marks.</li>
+<li>Each coroutine runs until it yields, then another runs on the thread.</li>
+<li><mark>Concurrency</mark>: tasks take turns making progress, an illusion of parallelism. <mark>Parallelism</mark>: tasks run at the same instant on different cores.</li>
+<li>One thread gives <strong>concurrency, not parallelism</strong>.</li>
+<li>When a coroutine yields, its call frames are still on the thread's stack. How can another coroutine run on that same stack?</li>
+</ul>
+<hr class="slide-break" id="s-10">
+<h3 id="many-waiting-tasks-share-one-thread">Many waiting tasks share one thread</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-0-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-11">
+<h3 id="when-a-task-yields-its-frames-stay-on-the-call-stack">When a task yields, its frames stay on the call stack</h3>
+<ul>
+<li>A request runs <code>main</code> → <code>send_request</code> → <code>read_response</code> → <code>socket.recv</code>; each call pushes a frame onto the call stack.</li>
+<li><mark>Call stack</mark>: the thread's chain of active calls, one frame per call.</li>
+<li>A frame holds arguments, locals, and return point.</li>
+<li>When <code>recv</code> waits, <strong>every caller</strong> still has a frame on the stack.</li>
+<li>To run another task, these frames must <strong>leave and return later unchanged</strong>.</li>
+<li>How do you get them off the stack?</li>
+</ul>
+<hr class="slide-break" id="s-12">
+<h3 id="frames-stack-up-from-caller-to-callee">Frames stack up from caller to callee</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-1-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-13">
+<h3 id="a-stackful-coroutine-is-the-whole-call-stack">A stackful coroutine is the whole call stack</h3>
+<ul>
+<li><mark>Stackful coroutine</mark>: <strong>the coroutine is the entire call chain</strong>, not one function; every caller and callee on the stack at its yield belongs to it.</li>
+<li>Python's <code>greenlet</code> library provides stackful coroutines: calling <code>greenlet(run)</code> creates a greenlet whose execution starts at <code>run</code>, and <strong>every function <code>run</code> calls runs inside that same greenlet</strong>.</li>
+<li><mark>Switch</mark>: an explicit <code>switch()</code> call transfers control <strong>directly</strong> to the greenlet being switched to; the outgoing greenlet <strong>does not run again</strong> until another switches back to it.</li>
+<li>The thread runs <strong>one greenlet until it switches away</strong>, then runs another on the same stack.</li>
+<li>But when a greenlet yields, its <strong>callers' frames</strong> are still sitting on the stack. How can another greenlet use the <strong>same stack</strong>?</li>
+</ul>
+<hr class="slide-break" id="s-14">
+<h3 id="greenlet-copies-only-the-active-slice-of-the-stack">greenlet copies only the active slice of the stack</h3>
+<ul>
+<li>The bottom of the thread's stack (Python startup, main greenlet) <strong>never moves</strong>.</li>
+<li>A greenlet's starting point is marked on the stack; every frame pushed <strong>above that mark</strong> belongs to it alone — the greenlet's whole call chain.</li>
+<li>On a switch, greenlet copies <strong>only the bytes</strong> between that mark and the stack top (that whole call chain) into a heap buffer.</li>
+<li>Then it copies the incoming greenlet's saved slice back; that greenlet resumes, <strong>frames intact</strong>.</li>
+<li>(The whole thread stack is <strong>never copied</strong>.)</li>
+</ul>
+<hr class="slide-break" id="s-15">
+<h3 id="a-switch-saves-one-stack-slice-and-pastes-the-next">A switch saves one stack slice and pastes the next</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-2-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-16">
+<h3 id="gevent-yields-on-i-o-without-a-keyword">gevent yields on I/O without a keyword</h3>
+<ul>
+<li><code>gevent</code> is a Python library built on <code>greenlet</code> that adds a coordinator loop, run by a special greenlet called the <em>Hub</em>.</li>
+<li><mark>Monkey-patching</mark>: replacing functions in existing modules at runtime. gevent does this for blocking calls like <code>socket.recv</code> and <code>time.sleep</code>.</li>
+<li>If a patched call would block, it becomes an <mark>implicit yield</mark>: the greenlet switches to the Hub, even though the source code shows <strong>no explicit yield</strong> (like an <code>await</code> statement found in <code>asyncio</code>, covered next).</li>
+<li>The Hub runs the loop and schedules other greenlets; when the I/O is ready, it switches back to the waiting greenlet and the call returns.</li>
+<li>The code stays ordinary synchronous code: <strong>no <code>async</code>, no <code>await</code>, no rewrite</strong>. It is patched at runtime.</li>
+<li>Any patched call can make a greenlet <strong>yield mid-function</strong>. What does that do to shared state?</li>
+</ul>
+<hr class="slide-break" id="s-17">
+<h3 id="copying-the-stack-costs-on-every-switch">Copying the stack costs on every switch</h3>
+<ul>
+<li><strong>Every switch</strong> copies the outgoing greenlet's active stack slice to the heap and restores the incoming greenlet's saved slice from the heap.</li>
+<li>Those copies are <strong>work on every switch</strong>, on top of the I/O and scheduling work.</li>
+<li>The benefit it buys: legacy synchronous code gains I/O concurrency <strong>without rewriting its call chains</strong>. (<em>function coloring</em>, covered later)</li>
+<li>What else changes when a yield happens <strong>inside a patched call</strong>?</li>
+</ul>
+<hr class="slide-break" id="s-18">
+<h3 id="hidden-yields-let-any-greenlet-run-mid-function">Hidden yields let any greenlet run mid-function</h3>
+<ul>
+<li>Any patched blocking call in gevent can switch to the Hub, even inside a <strong>library function your code did not write</strong>.</li>
+<li>While that greenlet waits, the Hub can run <strong>any ready greenlet</strong>, not only the caller.</li>
+<li>That greenlet can change shared data between two lines that <strong>look sequential</strong>; nothing in the source marks the yield.</li>
+<li>Locals stay private on each greenlet's stack, but <strong>globals, objects, and files</strong> are shared.</li>
+<li>A <strong>lost update</strong> happens only on these shared variables when two greenlets read the same value, compute derived writes, and overwrite each other's update.</li>
+<li>An <strong>inconsistent read</strong> happens only on shared variables when another greenlet modifies them across a yield, making two reads in one function disagree.</li>
+<li>The counter diagram follows a lost update:</li>
+</ul>
+<hr class="slide-break" id="s-19">
+<h3 id="a-hidden-yield-loses-an-increment">A hidden yield loses an increment</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-8-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-20">
+<h3 id="locks-keep-shared-state-consistent-across-yields">Locks keep shared state consistent across yields</h3>
+<ul>
+<li>Threads, greenlets, and coroutines <strong>all face the same race</strong>: shared state can change between two steps.</li>
+<li>A <mark>lock</mark> lets <strong>one task at a time</strong> read and update shared state: acquire it before reading, hold it through the update or across reads that must agree, then release it.</li>
+<li>Waiting on the lock must <strong>yield, not block the thread</strong>: gevent has greenlet-aware locks and queues that switch to the Hub.</li>
+<li>Or <strong>avoid shared mutable state</strong>: each task owns its data and passes messages through queues.</li>
+<li>Stackful coroutines are <strong>not unsafe by themselves</strong>: the race comes from shared mutable state, and locks and queues make it manageable, which is why they are used in production.</li>
+</ul>
+<hr class="slide-break" id="s-21">
+<h3 id="goroutines-are-stackful-coroutines-too">Goroutines are stackful coroutines too</h3>
+<ul>
+<li><mark>Goroutine</mark>: Go's lightweight coroutine, scheduled by the <strong>Go runtime</strong> rather than the OS.</li>
+<li>It is <strong>stackful</strong>: each goroutine keeps its live call frames on its own stack, which starts small and grows as needed.</li>
+<li>Go's runtime uses an <mark>M:N scheduler</mark>: <strong>many goroutines onto a smaller pool of OS threads</strong>, reusing threads when goroutines yield or finish.</li>
+<li>Scheduling is <strong>not purely cooperative</strong>: a goroutine running longer than about 10 ms without yielding is <strong>preempted by the runtime</strong> (prevents one task starving others).</li>
+<li>Go has <strong>no global interpreter lock</strong>, so goroutines on different OS threads run Go code at once: <strong>true parallelism</strong> across CPU cores.</li>
+<li>Shared-state rules still apply: Go code uses <strong>locks and channels</strong> to avoid the same races.</li>
+</ul>
+<hr class="slide-break" id="s-22">
+<h3 id="in-asyncio-one-async-function-is-one-coroutine">In asyncio, one async function is one coroutine</h3>
+<ul>
+<li><mark>Stackless coroutine</mark>: here the coroutine is <strong>one function invocation</strong>, not the whole call chain. Each call to an <code>async def</code> function creates a <mark>coroutine object</mark> on the heap holding that function's frame: its locals, current line, and what it awaits.</li>
+<li>Calling an <code>async def</code> function does not run its body; it only creates this object. Its callers are <strong>separate coroutine objects</strong>, linked by the <code>await</code> that called it.</li>
+<li><code>await</code> marks an <strong>explicit yield point</strong>: awaiting something not ready yields control to its caller, keeping the line and locals in that coroutine object.</li>
+<li>So no stack slice is copied: the coroutine object lives on the heap, and resuming it picks that <strong>one function's frame</strong> up at its saved line.</li>
+<li>It also has to know <strong>who called it</strong> and <strong>what it is waiting on</strong>. Why?</li>
+</ul>
+<hr class="slide-break" id="s-23">
+<h3 id="yielding-unwinds-the-call-chain-one-frame-at-a-time">Yielding unwinds the call chain one frame at a time</h3>
+<ul>
+<li>The innermost coroutine hits <code>await</code> on the waiting socket and saves its line and locals in its heap object.</li>
+<li>Its caller was already at the <code>await</code> that started the child. The child is unfinished, so the caller has nothing to continue.</li>
+<li>It saves its state and leaves too; this repeats until the stack is <strong>empty</strong> and control reaches the event loop.</li>
+<li>With the stack empty, another task runs. When data arrives, how does the chain resume?</li>
+</ul>
+<hr class="slide-break" id="s-24">
+<h3 id="unwinding-leaves-an-empty-stack-and-a-chain-on-the-heap">Unwinding leaves an empty stack and a chain on the heap</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-3-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-25">
+<h3 id="each-coroutine-knows-who-is-waiting-for-it">Each coroutine knows who is waiting for it</h3>
+<ul>
+<li>Each coroutine object holds <strong>one function's</strong> locals, the line where it yielded, and <strong>the coroutine awaiting it</strong>.</li>
+<li>Waiting coroutine objects form a <strong>chain</strong>: each parent waits on the child it called, down to the innermost, waiting on the socket.</li>
+<li>When the socket is ready, the loop resumes the innermost coroutine at its saved line.</li>
+<li>When it returns, its waiting parent resumes with the result; the same happens <mark><strong>back up the chain</strong>.</mark></li>
+<li>Each coroutine saved only its <strong>own frame</strong> to the heap; nothing else from the stack was copied. What does this design cost?</li>
+</ul>
+<hr class="slide-break" id="s-26">
+<h3 id="resume-runs-from-the-innermost-call-back-out">Resume runs from the innermost call back out</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-4-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-27">
+<h3 id="explicit-yields-are-cheap-but-coloring-spreads">Explicit yields are cheap, but coloring spreads</h3>
+<ul>
+<li>Resuming a coroutine picks up a heap object; <strong>no stack bytes are copied</strong>.</li>
+<li>Every yield point is written as an <code>await</code>, so <strong>control flow stays visible</strong>.</li>
+<li><mark>Function coloring</mark>: an async function can only be awaited by another async function, so <strong>callers must be async too</strong>.</li>
+<li>A coroutine that blocks without awaiting holds the <strong>single thread</strong>; <strong>every other task stops</strong>.</li>
+<li>Both designs leave waiting tasks on the heap and rely on a coordinator. Where does it live?</li>
+</ul>
+<hr class="slide-break" id="s-28">
+<h3 id="the-event-loop-runs-on-the-same-single-thread">The event loop runs on the same single thread</h3>
+<ul>
+<li><mark>Event loop</mark>: a loop that repeatedly picks a ready task, runs it until it yields, and picks the next.</li>
+<li>It runs on the <strong>calling thread</strong>, not in a separate thread or background worker.</li>
+<li>asyncio starts it with <code>asyncio.run</code>; gevent runs it inside the Hub, a greenlet.</li>
+<li>Exactly <strong>one task</strong> runs at a time, until it yields.</li>
+<li>With thousands of waiting tasks, how does it pick the next without wasting CPU?</li>
+</ul>
+<hr class="slide-break" id="s-29">
+<h3 id="only-ready-tasks-sit-in-the-fifo-ready-queue">Only ready tasks sit in the FIFO ready queue</h3>
+<ul>
+<li><mark>Ready queue</mark>: a first-in, first-out queue of tasks that can run now.</li>
+<li>A task that yields <strong>joins the back</strong>; the loop runs the <strong>front</strong> task.</li>
+<li>Waiting tasks are <strong>not in this queue</strong>; the loop never asks every waiting task &quot;ready yet?&quot;</li>
+<li>So who watches waiting tasks, and how does the loop learn one is ready?</li>
+</ul>
+<hr class="slide-break" id="s-30">
+<h3 id="the-loop-runs-tasks-from-the-front-of-the-ready-queue">The loop runs tasks from the front of the ready queue</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-5-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-31">
+<h3 id="the-loop-registers-waiting-sockets-with-the-os-kernel">The loop registers waiting sockets with the OS kernel</h3>
+<ul>
+<li>A task that yields on a socket <strong>waits outside the ready queue</strong>.</li>
+<li>The loop maps <strong>socket → task</strong> and registers it with the kernel: <code>epoll</code> on Linux, <code>kqueue</code> on macOS, IOCP on Windows.</li>
+<li><mark>epoll</mark>: a Linux kernel interface that watches sockets and reports which are ready.</li>
+<li>With the queue empty, the loop asks: <strong>which watched sockets are ready?</strong> If none are, the thread sleeps in the kernel at <strong>0% CPU</strong>. Who wakes it?</li>
+</ul>
+<hr class="slide-break" id="s-32">
+<h3 id="the-kernel-wakes-the-loop-with-only-the-ready-sockets">The kernel wakes the loop with only the ready sockets</h3>
+<ul>
+<li>When data arrives on a watched socket, the kernel wakes the loop and returns that socket.</li>
+<li>Only <strong>ready sockets</strong> come back. (Older <code>select</code> and <code>poll</code> scan every watched socket each call.)</li>
+<li>The loop moves each ready socket's task to the <strong>back of the ready queue</strong>.</li>
+<li>The task resumes and its I/O proceeds without waiting.</li>
+<li>Full cycle: run the front task → it <strong>yields on I/O</strong> → ask epoll → enqueue ready tasks → repeat.</li>
+</ul>
+<hr class="slide-break" id="s-33">
+<h3 id="the-kernel-wakes-the-loop-when-a-watched-socket-is-ready">The kernel wakes the loop when a watched socket is ready</h3>
+<p><span class="internal-embed image-embed" alt="wide"><img src="asynchronous-io-from-first-principles-6-excalidraw.svg" alt="wide" loading="lazy"></span></p>
+<hr class="slide-break" id="s-34">
+<h3 id="explicit-yields-still-allow-shared-state-races">Explicit yields still allow shared-state races</h3>
+<ul>
+<li>In asyncio, a coroutine runs until it reaches an <code>await</code>; <strong>only at that yield point</strong> can another coroutine run on the thread.</li>
+<li>So the counter race happens here too: two coroutines read 0, both <code>await</code> before writing, then both write 1; <strong>one increment is lost</strong>.</li>
+<li>Inconsistent reads work the same way: await between two reads of a shared object, and another coroutine can update it in between.</li>
+<li>Explicit yields make the race <strong>easier to trace and reason about</strong>: the yield points are lines you can see, so you know where another coroutine can interleave and where a lock or restructured update belongs.</li>
+<li>They still do <strong>not make shared state safe</strong>: keep each read-modify-write between awaits, or guard shared state with an <code>asyncio.Lock</code>.</li>
+</ul>
+<hr class="slide-break" id="s-35">
+<h3 id="never-block-the-thread-that-runs-the-loop">Never block the thread that runs the loop</h3>
+<ul>
+<li>One thread keeps thousands of requests in flight; if it <strong>blocks</strong>, <strong>every request stops</strong>.</li>
+<li>Blocking hides in synchronous clients, <code>time.sleep</code>, tight CPU loops.</li>
+<li>One slow call stalls every other request; <strong>timers cannot fire</strong>.</li>
+<li>Blocking libraries go to a <strong>worker thread</strong>: <code>await asyncio.to_thread(blocking_fn, ...)</code>; only that coroutine yields.</li>
+<li><mark>GIL</mark>: CPython's global interpreter lock lets <strong>one thread at a time</strong> execute Python bytecode.</li>
+<li>Blocking I/O <strong>releases the GIL</strong> while it waits.</li>
+</ul>
+<hr class="slide-break" id="s-36">
+<h3 id="asynchronous-i-o-overlaps-waiting-not-computation">Asynchronous I/O overlaps waiting, not computation</h3>
+<ul>
+<li>The name says what it optimizes: work that mostly waits on I/O is <mark>I/O-bound</mark>, and asynchronous I/O overlaps that waiting (like the load tester's requests waiting on the API server).</li>
+<li>A task doing <mark>CPU-bound</mark> work (work that keeps a core computing) has no wait to hide. Yielding it just hands the CPU to another task; the total CPU work stays the same.</li>
+<li>So async I/O gives no speedup on CPU-bound work. Python's <mark>GIL</mark> limits a process to <strong>one thread of Python code at a time</strong>, so its threads use only <strong>one core</strong>; Go has no GIL, and its goroutines can run CPU-heavy code across all cores in parallel.</li>
+</ul>
+<hr class="slide-break" id="s-37">
+<h3 id="choose-the-yield-model-that-fits-the-existing-code">Choose the yield model that fits the existing code</h3>
+<table>
+<thead>
+<tr>
+<th>Model</th>
+<th>asyncio (stackless)</th>
+<th>greenlet / gevent (stackful)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Yield point</td>
+<td>explicit <code>await</code></td>
+<td>automatic on patched I/O</td>
+</tr>
+<tr>
+<td>Switch cost</td>
+<td>resume heap object; no stack copy</td>
+<td>copy stack slice out and back</td>
+</tr>
+<tr>
+<td>Callers</td>
+<td>all become async</td>
+<td>stay ordinary functions</td>
+</tr>
+<tr>
+<td>Main risk</td>
+<td>blocking call stalls the loop</td>
+<td>hidden yields, shared-state races</td>
+</tr>
+<tr>
+<td>Best fit</td>
+<td>new code, or code you can recolor</td>
+<td>legacy sync code needing I/O concurrency now</td>
+</tr>
+</tbody>
+</table>
+<hr class="slide-break" id="s-38">
+<h3 id="wrapping-up">Wrapping up</h3>
+<ul>
+<li>HTTP/2 changes the load testing problem: it multiplexes many requests as streams over one connection, so the connection count is no longer the bottleneck.</li>
+<li>People have kept optimising HTTP/1.1 load testers: <a href="https://gcannon.org/">gcannon</a> uses <em>io_uring</em> instead of epoll to signal ready sockets, cutting down on system calls, context switches, and more such clever optimisations. It is a great piece of work to read next.</li>
+<li>This post, however, was only about asynchronous I/O: how one thread keeps many I/O-bound tasks moving by letting waiting tasks step aside, running whichever tasks are ready, and letting the kernel wake the loop when sockets have data. Async I/O is a pretty useful model to have in your toolkit.</li>
+</ul>
+
+</article>
+<div class="slides-cta-row"><a class="slides-cta" href="slides.html"><svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg>View as slides<svg class="arrow" viewBox="0 0 20 16" aria-hidden="true"><path d="M2 8h15m-5-5 5 5-5 5"/></svg></a></div>
+<form class="subscribe-form" action="https://api.follow.it/subscription-form/ek5XbW84cEkwU1RVckhTWVEzeWFaSlVaVHQwQVFON0JGOE5DejIzejlEcjVnMW94ZlQ4UE9lWDlYbjF6YjA0TGhCTGVJQ1pRclhxdDNpUWs1bWp2OWV6SEJPQk9ySkdBdURoV3NVa1F6Q1NqckRsTkQ2aUNSL1NEcXkrM2JlTU98RE9ITWtQRG9QTFdXTWtieDhLcjIzY0t6K1d4V0F2TVdkbVUyZWhXVXRGYz0=/8" method="post" target="_blank">
+<label for="email-post">Get new posts by email</label>
+<div class="subscribe-row"><input id="email-post" type="email" name="email" required placeholder="you@example.com" autocomplete="email"><button type="submit">Subscribe</button></div>
+</form>
+<footer class="site-footer"><a href="../">← all posts</a></footer>
+</div>
+</div>
+</body>
+</html>
