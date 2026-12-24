@@ -238,6 +238,12 @@ md.core.ruler.push("heading_ids", (state) => {
 
 // ---------- templates ----------
 
+const iconUrl = (p) => (config.url ? `${config.url}${p}` : p);
+const faviconLinks = `<link rel="icon" href="${iconUrl("/favicon.ico")}" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="${iconUrl("/assets/favicon-32x32.png")}">
+<link rel="icon" type="image/png" sizes="16x16" href="${iconUrl("/assets/favicon-16x16.png")}">
+<link rel="apple-touch-icon" sizes="180x180" href="${iconUrl("/assets/apple-touch-icon.png")}">`;
+
 const head = ({ title, description, css, extra = "", image, url, type }) => `<!doctype html>
 <html lang="en">
 <head>
@@ -245,6 +251,7 @@ const head = ({ title, description, css, extra = "", image, url, type }) => `<!d
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light only">
 ${config.url ? `<link rel="alternate" type="application/rss+xml" title="${escapeHtml(config.title)}" href="${config.url}/feed.xml">` : ""}
+${faviconLinks}
 ${config.googleSiteVerification ? `<meta name="google-site-verification" content="${escapeHtml(config.googleSiteVerification)}">` : ""}
 <title>${escapeHtml(title)}</title>
 ${description ? `<meta name="description" content="${escapeHtml(description)}">\n<meta property="og:description" content="${escapeHtml(description)}">` : ""}
@@ -783,6 +790,11 @@ async function build() {
 
   for (const f of ["base.css", "site.css", "slides.css", "share.js"]) fs.copyFileSync(path.join(ROOT, "theme", f), path.join(OUT, "assets", f));
   fs.copyFileSync(path.join(ROOT, "node_modules/highlight.js/styles/github.min.css"), path.join(OUT, "assets/hljs.css"));
+  // Site logo / favicon set (the tab icon instead of the browser's default globe).
+  for (const f of ["favicon.ico"]) fs.copyFileSync(path.join(ROOT, "theme", f), path.join(OUT, f));
+  for (const f of ["logo.png", "favicon-32x32.png", "favicon-16x16.png", "apple-touch-icon.png"]) {
+    fs.copyFileSync(path.join(ROOT, "theme", f), path.join(OUT, "assets", f));
+  }
 
   await renderOg(posts);
   for (const post of posts) {
